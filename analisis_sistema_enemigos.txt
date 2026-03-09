@@ -1,0 +1,27 @@
+ANÁLISIS DEL SISTEMA DE ENEMIGOS - OLEADAGAME
+
+Como Agente Programador experto, he analizado la arquitectura de los enemigos en el código proporcionado. El diseño de los enemigos en este proyecto no es puramente estético; cumple funciones mecánicas específicas para garantizar un bucle de juego (gameplay loop) desafiante y variado.
+
+Aquí el porqué de la existencia y diseño de cada enemigo:
+
+1. DISEÑO BASADO EN CONTRA-MEDIDAS (Counter-play):
+   - Enemigo (Básico): Su función es la presión por volumen. Obliga al jugador a no quedarse estático.
+   - EnemigoL (Lento/Rango): Introduce el concepto de proyectiles enemigos (ProyectilRoca). Al ser tanques con mucha vida, actúan como muros que el jugador debe rodear mientras esquiva.
+   - EnemigoX (Explosivo): Es un enemigo de alta prioridad. Su mecánica de explosión (TIEMPO_EXPLOSION_MS) crea momentos de tensión donde el jugador debe decidir si eliminarlo rápido o usar su explosión para dañar a otros enemigos cercanos.
+   - EnemigoV (Vampiro): Introduce una penalización por proximidad. Su aura de succión drena vida y cura al enemigo, lo que castiga a los jugadores que no mantienen las distancias.
+   - EnemigoG (Espectro): Rompe la predictibilidad. Al teletransportarse y volverse invisible, evita que el jugador pueda simplemente apuntar en una sola dirección de forma infinita.
+   - EnemigoS (Escudo): Es un 'hard counter' para armas de disparo rápido. Su reducción de daño del 75% obliga al jugador a esperar ventanas de oportunidad o mejorar su daño base.
+
+2. EL ROL DEL MINIBOSS:
+   - El MiniBoss (Ojo Láser) actúa como un examen de habilidad. Utiliza ataques telegrafiados (Telegraph) y daño de área persistente. Su diseño obliga al jugador a usar el Dash de forma estratégica y a observar los patrones de ataque en lugar de solo disparar.
+
+3. ESCALABILIDAD Y PROGRESIÓN:
+   - Los enemigos utilizan fórmulas de crecimiento ligadas a la variable 'oleada'. Por ejemplo: `vida = 30 + (ronda - 1) * 10`. Esto asegura que el juego nunca se vuelva demasiado fácil a medida que el jugador compra mejores armas en la Tienda.
+
+4. ECONOMÍA Y RECOMPENSA:
+   - Los enemigos son el motor de la economía. El método `soltarMonedas()` y la probabilidad del 10% de soltar un `PowerUp` crean un incentivo de riesgo-recompensa: el jugador debe acercarse a donde murieron los enemigos para fortalecerse.
+
+5. OPTIMIZACIÓN TÉCNICA:
+   - El uso de 'ObjectPool' (ObjectPool<Enemigo>) es una decisión de ingeniería excelente. En un juego de oleadas, crear y destruir cientos de objetos saturaría el Garbage Collector de Java. El pool reutiliza las instancias, manteniendo los FPS estables incluso en rondas avanzadas.
+
+En conclusión, el sistema de enemigos está diseñado para que el jugador nunca se sienta seguro, forzándolo a priorizar objetivos y gestionar su posición constantemente en el mapa de 1000x1000.
