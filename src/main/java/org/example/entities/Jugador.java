@@ -23,8 +23,8 @@ public class Jugador extends Entidad implements KeyListener {
     private int ancho = 30, alto = 50;
     private boolean w, s, a, d;
     private double anguloDisparo;
-    private int vida = 100;
-    private int numeroMonedas = 45;
+    private int vida = 1909090909;
+    private int numeroMonedas = 90909090;
 
     //Variables Knonkback
     protected double posX = 0;
@@ -371,8 +371,21 @@ public class Jugador extends Entidad implements KeyListener {
         } else {
             String tipoProyectil = getArma().getTipo();
             synchronized (proyectiles) {
-                proyectiles.add(new Proyectil(puntaX, puntaY, (int) (puntaX + Math.cos(anguloBase) * 1000),
-                        (int) (puntaY + Math.sin(anguloBase) * 1000), getArma(), tipoProyectil));
+                // Si la pistola tiene agujero negro activado
+                if (getArma().isDisparaAgujeroNegro()) {
+                    Proyectil p = new Proyectil(puntaX, puntaY,
+                        (int)(puntaX + Math.cos(anguloBase) * 1000),
+                        (int)(puntaY + Math.sin(anguloBase) * 1000),
+                        getArma(), true, tipoProyectil); // true = esAgujeroNegro
+                    p.cargarSprites("estrellan", 10, "blackhole", false);
+                    p.cargarSprites("estrella", 12, "blackmII", true);
+                    proyectiles.add(p);
+                } else {
+                    proyectiles.add(new Proyectil(puntaX, puntaY,
+                        (int)(puntaX + Math.cos(anguloBase) * 1000),
+                        (int)(puntaY + Math.sin(anguloBase) * 1000),
+                        getArma(), tipoProyectil));
+                }
             }
         }
         getArma().dispararAnimacion();

@@ -305,6 +305,18 @@ public class Render extends JPanel implements MouseListener {
             }
         }
 
+        synchronized (gameLoop.cajasMisteriosas) {
+            for (CajaMisteriosa c : new ArrayList<>(gameLoop.cajasMisteriosas)) {
+                c.dibujar(g2);
+                if (c.colisionaCon(gameLoop.jugador)) {
+                    g2.setColor(Color.YELLOW);
+                    g2.setFont(new Font("Arial", Font.BOLD, 14));
+                    g2.drawString("Presiona 'E' - Caja Misteriosa (50 monedas)",
+                        c.getX(), c.getY() - 10);
+                }
+            }
+        }
+
         g2.translate(camX, camY);
 
         if (tienda != null && tienda.isVisible()) {
@@ -665,6 +677,9 @@ public class Render extends JPanel implements MouseListener {
             g.setColor(new Color(181, 181, 181));
             g.drawString("Presiona R para reiniciar", 340, 300);
         }
+
+
+        
     }
 
     private void dibujarMenuPausa(Graphics2D g2) {

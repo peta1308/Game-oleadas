@@ -1,5 +1,5 @@
 maxRonda=14
-killsTotal=1514
+killsTotal=2570
 trofeo=creper
 trofeo=kills_100
 trofeo=ronda_5

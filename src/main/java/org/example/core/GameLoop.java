@@ -49,6 +49,10 @@ public class GameLoop extends JFrame implements KeyListener {
     public final ArrayList<ProyectilRoca> proyectilesEnemigos = new ArrayList<>();
     public final ArrayList<Moneda> monedas = new ArrayList<>();
     public final ArrayList<PowerUp> powerUps = new ArrayList<>();
+    public final ArrayList<CajaMisteriosa> cajasMisteriosas = new ArrayList<>();
+
+    private long lastCajaSpawnTime=20;
+    private static final long CAJA_SPAWN_INTERVAL =30_000;
 
     public Jugador jugador;
     public Render render;
@@ -305,6 +309,29 @@ public class GameLoop extends JFrame implements KeyListener {
         gameThread.start();
     }
 
+    private void generarCajaMisteriosa(long currentTime) {
+        if (cajasMisteriosas.size() < 3 &&
+            (currentTime - lastCajaSpawnTime) >= CAJA_SPAWN_INTERVAL) {
+            int x = 100 + random.nextInt(WORLD_W - 200);
+            int y = 100 + random.nextInt(WORLD_H - 200);
+            cajasMisteriosas.add(new CajaMisteriosa(x, y));
+            lastCajaSpawnTime = currentTime;
+        }
+    }
+
+    private void actualizarCajasMisteriosas(long currentTime) {
+        synchronized (cajasMisteriosas) {
+            Iterator<CajaMisteriosa> it = cajasMisteriosas.iterator();
+            while (it.hasNext()) {
+                CajaMisteriosa caja = it.next();
+                caja.actualizar(0);
+                if (caja.estaExpirada() || caja.isAbierta()) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
     private void update(long currentTime, double deltaTime) {
         boolean mundoActivo = !enPausa && !tiendaActiva;
         boolean jugadorPuedeActuar = (!enPausa && !jugadorMuerto && !jugadorDerribado);
@@ -316,6 +343,8 @@ public class GameLoop extends JFrame implements KeyListener {
             actualizarEnemigos(deltaTime);
             actualizarProyectiles(deltaTime);
             actualizarProyectilesEnemigos(deltaTime);
+            actualizarCajasMisteriosas(currentTime);
+            generarCajaMisteriosa(currentTime);
             actualizarPowerUps();
             actualizarMonedas();
             render.getParticleSystem().update(deltaTime);
@@ -708,8 +737,10 @@ public class GameLoop extends JFrame implements KeyListener {
             new GameLoop(nombreJugador);
             return;
         }
+
         if (key == KeyEvent.VK_ESCAPE)
             enPausa = !enPausa;
+
         if (render.escribiendoChat) {
             if (key == KeyEvent.VK_ENTER)
                 render.enviarMensajeChat();
@@ -717,13 +748,15 @@ public class GameLoop extends JFrame implements KeyListener {
                 render.borrarCaracterChat();
             return;
         }
+
         if (key == KeyEvent.VK_ENTER) {
             render.activarChat();
             return;
         }
-        if (key == KeyEvent.VK_X) {
+
+        if (key == KeyEvent.VK_X)
             hitbox = !hitbox;
-        }
+
         if (key == KeyEvent.VK_F && !enPausa && !tiendaActiva && !jugadorMuerto) {
             if (jugador.usarIman()) {
                 imanActivo = true;
@@ -731,30 +764,49 @@ public class GameLoop extends JFrame implements KeyListener {
                 render.mostrarMensaje("¡IMÁN ACTIVADO!", 1500);
             }
         }
+
         if (key == KeyEvent.VK_Q && !enPausa && !tiendaActiva && !jugadorMuerto)
             jugador.lanzarGranada();
-        if (key == KeyEvent.VK_E && esperandoNuevaRonda && tienda.colisionaCon(jugador)) {
-            tiendaActiva = !tiendaActiva;
-            tienda.setVisible(tiendaActiva);
-            if (tienda.isVisible())
+
+        if (key == KeyEvent.VK_E && !enPausa && !jugadorMuerto) {
+            if (esperandoNuevaRonda && tienda.colisionaCon(jugador)) {
+                tiendaActiva = !tiendaActiva;
+                tienda.setVisible(tiendaActiva);
+                if (tienda.isVisible())
+                    tienda.procesarEntrada(e, jugador, this);
+                else
+                    jugador.keyPressed(e);
+            } else if (tiendaActiva) {
                 tienda.procesarEntrada(e, jugador, this);
-            else
+            } else {
+                synchronized (cajasMisteriosas) {
+                    for (CajaMisteriosa c : cajasMisteriosas) {
+                        if (c.colisionaCon(jugador)) {
+                            c.abrir(jugador, this);
+                            break;
+                        }
+                    }
+                }
                 jugador.keyPressed(e);
-        } else if (tiendaActiva)
+            }
+        } else if (tiendaActiva) {
             tienda.procesarEntrada(e, jugador, this);
-        else if (!enPausa)
+        } else if (!enPausa) {
             jugador.keyPressed(e);
+        }
 
         if (key == KeyEvent.VK_G) {
             SaveManager.guardarPartida(this);
             render.mostrarMensaje("Partida Guardada!", 2000);
             render.setBotonSalirVisible(true);
         }
+
         if (key == KeyEvent.VK_L) {
             cargarPartida();
             render.mostrarMensaje("Partida Cargada!", 2000);
             render.setBotonSalirVisible(false);
         }
+
         if (key == KeyEvent.VK_H)
             render.toggleInterfazArsenal();
     }

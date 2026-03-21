@@ -18,6 +18,7 @@ public class Arma {
     private double daniolanzallamas;
     private int rangoMaximo = Integer.MAX_VALUE;
     private int nivel = 1;
+    private boolean disparaAgujeroNegro = false;
 
     private int danio;
     private int danioImpacto = 0;
@@ -412,5 +413,13 @@ public class Arma {
         }
         return new java.awt.image.BufferedImage(ancho > 0 ? ancho : 1, alto > 0 ? alto : 1,
                 java.awt.image.BufferedImage.TYPE_INT_ARGB);
+    }
+
+    public boolean isDisparaAgujeroNegro() {
+        return disparaAgujeroNegro;
+    }
+
+    public void setDisparaAgujeroNegro(boolean valor) {
+        this.disparaAgujeroNegro = valor;
     }
 }
