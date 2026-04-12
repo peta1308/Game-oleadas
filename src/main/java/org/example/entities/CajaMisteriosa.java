@@ -136,7 +136,7 @@ public class CajaMisteriosa extends Entidad {
         }
 
         // 1% probabilidad: pistola → nivel 4 + agujero negro
-        if (random.nextInt(100) < 100) {
+        if (random.nextInt(100) < 2) {
             Arma[] inventario = jugador.getInventario();
             for (Arma arma : inventario) {
                 if (arma != null && arma.getTipo().equalsIgnoreCase("pistola")) {
@@ -151,7 +151,7 @@ public class CajaMisteriosa extends Entidad {
 
         int suerte = random.nextInt(100);
 
-        if (suerte < 60) {
+        if (suerte < 20) {
             String[] armasRaras = {"lanzallamas", "nova", "escopeta"};
             String tipo = armasRaras[random.nextInt(armasRaras.length)];
             Arma nueva = new Arma(tipo);

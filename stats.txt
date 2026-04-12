@@ -1,8 +1,5 @@
-maxRonda=14
-killsTotal=2570
+maxRonda=6
+killsTotal=389
 trofeo=creper
 trofeo=kills_100
 trofeo=ronda_5
-trofeo=kills_500
-trofeo=kills_1000
-trofeo=inmortal

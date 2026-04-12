@@ -23,8 +23,8 @@ public class Jugador extends Entidad implements KeyListener {
     private int ancho = 30, alto = 50;
     private boolean w, s, a, d;
     private double anguloDisparo;
-    private int vida = 1909090909;
-    private int numeroMonedas = 90909090;
+    private int vida = 100;
+    private int numeroMonedas = 50;
 
     //Variables Knonkback
     protected double posX = 0;
