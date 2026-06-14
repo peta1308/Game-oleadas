@@ -47,6 +47,9 @@ public class Jugador extends Entidad implements KeyListener {
 
     private Arma[] inventario = new Arma[3];
     private int armaSeleccionada = 0;
+    
+    public boolean puedeDisparar = true;
+    public boolean mostrarArma = true;
 
     private enum Direccion {
         DERECHA, IZQUIERDA
@@ -75,7 +78,7 @@ public class Jugador extends Entidad implements KeyListener {
     private Timer animacionIdleTimer;
     private int frameIdleActual = 0;
 
-    private enum EstadoAnimacion {
+    public enum EstadoAnimacion {
         IDLE, CAMINANDO, DAMAGE
     }
 
@@ -286,7 +289,15 @@ public class Jugador extends Entidad implements KeyListener {
 
     // Nuevo método para controlar la animación desde GameLoop
     public void setEstadoAnimacion(EstadoAnimacion estado) {
+        if (this.estadoAnimacion == estado) return;
         this.estadoAnimacion = estado;
+        if (estado == EstadoAnimacion.CAMINANDO) {
+            iniciarAnimacionCaminar();
+        } else if (estado == EstadoAnimacion.IDLE) {
+            iniciarAnimacionIdle();
+        } else if (estado == EstadoAnimacion.DAMAGE) {
+            iniciarAnimacionDamage();
+        }
     }
 
     public void actualizarEstadoAnimacion() {
@@ -319,7 +330,7 @@ public class Jugador extends Entidad implements KeyListener {
     }
 
     public void disparar() {
-        if (getArma() == null)
+        if (!puedeDisparar || getArma() == null)
             return;
 
         int centroX = x + ancho / 2;
@@ -488,6 +499,12 @@ public class Jugador extends Entidad implements KeyListener {
     }
 
     public void update(int panelWidth, int panelHeight, Tienda tienda, boolean tiendaActiva, double deltaTime) {
+        if (gameLoop != null && gameLoop.enCinematica) {
+            this.x = (int) Math.round(posX);
+            this.y = (int) Math.round(posY);
+            return;
+        }
+
         // 1. Manejo del Dash (igual que antes)
         if (isDashing) {
             dashTimeLeft -= deltaTime;
@@ -652,7 +669,7 @@ public class Jugador extends Entidad implements KeyListener {
         g2d.dispose();
 
         // --- 6. DIBUJAR ARMA (Fuera del transform del cuerpo pero con Bobbing) ---
-        if (getArma() != null) {
+        if (mostrarArma && getArma() != null) {
             // Pasamos el offsetBobbing para que el arma "flote" junto al cuerpo
             getArma().dibujar(g, x, (int)(y + offsetBobbing), ancho, alto, anguloDisparo);
         }
@@ -688,8 +705,18 @@ public class Jugador extends Entidad implements KeyListener {
         return x;
     }
 
+    public void setX(int newX) {
+        this.posX = newX;
+        this.x = newX;
+    }
+
     public int getY() {
         return y;
+    }
+
+    public void setY(int newY) {
+        this.posY = newY;
+        this.y = newY;
     }
 
     public int getAncho() {

@@ -29,6 +29,8 @@ public class Enemigo extends Entidad {
 
     public Estado estadoAnimacion = Estado.CAMINANDO;
 
+    private double tiempoAcumuladoFrame = 0;
+
     private boolean quemado = false;
     private Timer quemaduraTimer;
     private int duracionQuemado; // en milisegundos
@@ -61,7 +63,7 @@ public class Enemigo extends Entidad {
     protected Timer animacionTimer;
     protected Timer atacar;
 
-    protected int frameActual = 0;
+    public int frameActual = 0;
     protected boolean mirandoDerecha = true;
     protected double velocidad;
     protected int vida;
@@ -141,6 +143,12 @@ public class Enemigo extends Entidad {
         quemaduraTimer.start();
     }
 
+    public void detenerAnimacionTimer() {
+        if (animacionTimer != null) {
+            animacionTimer.stop();
+            animacionTimer = null;
+        }
+    }
     public void limpiar() {
         if (animacionTimer != null)
             animacionTimer.stop();
@@ -177,6 +185,21 @@ public class Enemigo extends Entidad {
                 spritesAtaqueRocaDerecha = destino;
             else
                 spritesAtaqueRocaIzquierda = destino;
+        }
+    }
+
+    public void actualizarAnimacionManual(double deltaTime) {
+        BufferedImage[] frames = obtenerFramesActuales();
+        if (frames == null || frames.length == 0) return;
+
+        tiempoAcumuladoFrame += deltaTime * 1000; // convertir a ms
+        int delay = (estadoAnimacion == Estado.CAMINANDO) ? TIEMPO_FRAME_CAMINAR : TIEMPO_FRAME_DANO;
+
+        if (tiempoAcumuladoFrame >= delay) {
+            tiempoAcumuladoFrame = 0;
+            frameActual++;
+            if (frameActual >= frames.length)
+                frameActual = 0;
         }
     }
 
@@ -486,7 +509,7 @@ public class Enemigo extends Entidad {
     }
 
     public void actualizar(Jugador jugador2, ArrayList<Enemigo> enemigos2) {
-        // TODO Auto-generated method stub
+        
         throw new UnsupportedOperationException("Unimplemented method 'actualizar'");
     }
 

@@ -13,10 +13,12 @@ import org.example.config.SaveData;
 import org.example.view.Render;
 import org.example.ui.SkinSelector;
 import org.example.ui.MenuMap;
+import org.example.core.cutscenes.*;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
+import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -51,8 +53,8 @@ public class GameLoop extends JFrame implements KeyListener {
     public final ArrayList<PowerUp> powerUps = new ArrayList<>();
     public final ArrayList<CajaMisteriosa> cajasMisteriosas = new ArrayList<>();
 
-    private long lastCajaSpawnTime=20;
-    private static final long CAJA_SPAWN_INTERVAL =30_000;
+    private long lastCajaSpawnTime = 20;
+    private static final long CAJA_SPAWN_INTERVAL = 30_000;
 
     public Jugador jugador;
     public Render render;
@@ -65,6 +67,8 @@ public class GameLoop extends JFrame implements KeyListener {
     public long tiempoDerribado = 0;
     public boolean esperandoNuevaRonda = false;
     public boolean tiendaActiva = false;
+    public boolean enCinematica = false;
+    public CutsceneManager cutsceneManager;
 
     public int oleada = 1;
     public int EnemiLimit = 40;
@@ -98,7 +102,19 @@ public class GameLoop extends JFrame implements KeyListener {
 
     private JPanel miniMap;
 
+    private Cursor blankCursor;
+    private Cursor defaultCursor;
+    private boolean lastEnCinematica = false;
+
     public GameLoop(String nombreJugador, boolean cargarPartida) {
+        try {
+            BufferedImage cursorImg = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+            blankCursor = Toolkit.getDefaultToolkit().createCustomCursor(cursorImg, new Point(0, 0), "blank cursor");
+        } catch (Exception e) {
+            blankCursor = Cursor.getDefaultCursor();
+        }
+        defaultCursor = Cursor.getDefaultCursor();
+
         System.setProperty("java.net.preferIPv4Stack", "true");
         this.nombreJugador = nombreJugador;
         setTitle("OleadaGame");
@@ -144,10 +160,10 @@ public class GameLoop extends JFrame implements KeyListener {
                 }
             }
 
-
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getButton() == MouseEvent.BUTTON3) return;
+                if (e.getButton() == MouseEvent.BUTTON3)
+                    return;
                 if (tienda.isVisible()) {
                     tienda.manejarClick(e.getX(), e.getY(), jugador, GameLoop.this);
                     return;
@@ -165,6 +181,7 @@ public class GameLoop extends JFrame implements KeyListener {
         render.addMouseMotionListener(new MouseAdapter() {
             @Override
             public void mouseMoved(MouseEvent e) {
+                if (enCinematica) return;
                 boolean handCursor = false;
                 if (tienda.isVisible()) {
                     tienda.manejarHover(e.getX(), e.getY());
@@ -179,11 +196,12 @@ public class GameLoop extends JFrame implements KeyListener {
                 if (handCursor)
                     render.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
                 else
-                    render.setCursor(java.awt.Cursor.getDefaultCursor());
+                    render.setCursor(defaultCursor);
             }
 
             @Override
             public void mouseDragged(MouseEvent e) {
+                if (enCinematica) return;
                 if (tienda.isVisible()) {
                     tienda.manejarArrastreMouse(e.getX(), e.getY());
                     render.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
@@ -194,10 +212,124 @@ public class GameLoop extends JFrame implements KeyListener {
         initMiniMap();
         getLayeredPane().add(miniMap, JLayeredPane.PALETTE_LAYER);
 
-        if (cargarPartida)
+        cutsceneManager = new CutsceneManager(this);
+
+        if (cargarPartida) {
             cargarPartida();
+        } else {
+            initIntro();
+        }
         iniciarBucleJuego();
         setVisible(true);
+    }
+
+    private void initIntro() {
+        final Enemigo[] enemigoRef = { null };
+
+        enCinematica = true;
+        jugador.puedeDisparar = false;
+        jugador.mostrarArma = false;
+        jugador.setX(-100);
+        jugador.setY(WORLD_H / 2);
+
+        Cutscene intro = new Cutscene();
+
+        // 1. Jugador entra caminando
+        intro.addAction(new WaitAction(1.0));
+        intro.addAction(new MoveEntityAction(jugador, WORLD_W / 2, WORLD_H / 2, 3.0));
+        intro.addAction(new WaitAction(0.5));
+
+        // 2. Diálogos de ambientación
+        intro.addAction(new DialogAction(cutsceneManager, "¿Que es este lugar...", 2.0));
+        intro.addAction(new WaitAction(0.3));
+        intro.addAction(new DialogAction(cutsceneManager, "Todo se ve vacío...", 2.0));
+        intro.addAction(new WaitAction(0.5));
+
+        // 3. Spawn del enemigo
+        intro.addAction(new FunctionAction(() -> {
+            Enemigo enemigo = poolEnemigos.obtain();
+            enemigo.reset(WORLD_W / 2 + 500, WORLD_H / 2, oleada, enemigos, powerUps, jugador);
+            cargarSpritesEnemigo(enemigo);
+            synchronized (enemigos) {
+                enemigos.add(enemigo);
+            }
+            enemigoRef[0] = enemigo;
+            enemigosGenerados++;
+        }));
+
+        // 4. Enemigo se acerca lentamente + diálogo
+        intro.addAction(new ParallelAction(
+                new MoveEntityAction(enemigoRef, WORLD_W / 2 + 150, WORLD_H / 2, 4.0),
+                new DialogAction(cutsceneManager, "¿Que es eso?!", 2.0)));
+
+        // 5. Aparece el arma
+        intro.addAction(new FunctionAction(() -> {
+            cutsceneManager.isWeaponOnFloor = true;
+            cutsceneManager.weaponX = WORLD_W / 2 - 80;
+            cutsceneManager.weaponY = WORLD_H / 2 - 80;
+        }));
+
+        // 6. CÁMARA LENTA — zoom al arma mientras enemigo sigue acercándose
+        // todo ocurre a 40% de velocidad, dando sensación cinematográfica
+        intro.addAction(new SlowMotionAction(0.4,
+                new ZoomAction(cutsceneManager, WORLD_W / 2 - 80, WORLD_H / 2 - 80, 2.2, 1.5),
+                new MoveEntityAction(enemigoRef, WORLD_W / 2 + 80, WORLD_H / 2, 1.5),
+                new DialogAction(cutsceneManager, "¡Ahí hay un arma!!", 1.0)));
+
+        // 7. Vuelve a velocidad normal — jugador corre al arma, zoom out, enemigo se
+        // lanza
+        intro.addAction(new ParallelAction(
+                new MoveEntityAction(jugador, WORLD_W / 2 - 80, WORLD_H / 2 - 80, 1.5),
+                new MoveEntityAction(enemigoRef, WORLD_W / 2 + 30, WORLD_H / 2, 1.5),
+                new ZoomAction(cutsceneManager, WORLD_W / 2, WORLD_H / 2, 1.0, 1.5)));
+
+        // 8. Jugador recoge el arma
+        intro.addAction(new FunctionAction(() -> {
+            cutsceneManager.isWeaponOnFloor = false;
+            jugador.mostrarArma = true;
+            jugador.puedeDisparar = true;
+        }));
+
+        intro.addAction(new WaitAction(0.2));
+
+        // 9. Jugador dispara — enemigo muere
+        intro.addAction(new FunctionAction(() -> {
+            if (enemigoRef[0] != null)
+                enemigoRef[0].recibirDanio(9999);
+        }));
+
+        intro.addAction(new WaitAction(0.6));
+
+        // 10. Limpiar enemigos
+        intro.addAction(new FunctionAction(() -> {
+            synchronized (enemigos) {
+                enemigos.clear();
+            }
+            enemigosGenerados = 0;
+        }));
+
+        // 11. Cuenta regresiva 3..2..1 antes de empezar
+        intro.addAction(new FunctionAction(() -> render.mostrarMensaje("¡Prepárate!", 900)));
+        intro.addAction(new WaitAction(1.0));
+
+        intro.addAction(new FunctionAction(() -> render.mostrarMensaje("3", 900)));
+        intro.addAction(new WaitAction(1.0));
+
+        intro.addAction(new FunctionAction(() -> render.mostrarMensaje("2", 900)));
+        intro.addAction(new WaitAction(1.0));
+
+        intro.addAction(new FunctionAction(() -> render.mostrarMensaje("1", 900)));
+        intro.addAction(new WaitAction(1.0));
+
+        intro.addAction(new FunctionAction(() -> render.mostrarMensaje("¡A sobrevivir!", 1500)));
+
+        //final de initIntro
+        intro.addAction(new FunctionAction(() -> {
+            synchronized (enemigos) { enemigos.clear(); }
+            enemigosGenerados = 0;
+        }));
+
+        cutsceneManager.startCutscene(intro);
     }
 
     private void initMiniMap() {
@@ -207,21 +339,23 @@ public class GameLoop extends JFrame implements KeyListener {
                 super.paintComponent(g);
                 Graphics2D g2 = (Graphics2D) g;
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                
+
                 // Fondo con efecto de cristal oscuro y profundidad
                 g2.setColor(new Color(10, 15, 25, 230));
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), 20, 20);
-                
+
                 // Cuadrícula táctica sutil
                 g2.setColor(new Color(0, 200, 255, 15));
-                for (int i = 0; i < getWidth(); i += 25) g2.drawLine(i, 0, i, getHeight());
-                for (int i = 0; i < getHeight(); i += 25) g2.drawLine(0, i, getWidth(), i);
-                
+                for (int i = 0; i < getWidth(); i += 25)
+                    g2.drawLine(i, 0, i, getHeight());
+                for (int i = 0; i < getHeight(); i += 25)
+                    g2.drawLine(0, i, getWidth(), i);
+
                 // Borde con efecto de escaneo neón azul
                 g2.setStroke(new BasicStroke(2.5f));
                 g2.setColor(new Color(0, 180, 255, 180));
                 g2.drawRoundRect(1, 1, getWidth() - 3, getHeight() - 3, 20, 20);
-                
+
                 // Línea de escaneo vertical (Efecto radar)
                 float scanPos = (System.currentTimeMillis() % 2000) / 2000f;
                 int sy = (int) (scanPos * getHeight());
@@ -244,17 +378,17 @@ public class GameLoop extends JFrame implements KeyListener {
                         g2.fillOval(ex - 1, ey - 1, 3, 3);
                     }
                 }
-                
+
                 // Dibujar Jugador (Icono tipo cursor de radar)
                 if (jugador != null) {
                     int px = (int) (jugador.getX() * scaleX);
                     int py = (int) (jugador.getY() * scaleY);
-                    
+
                     // Halo pulsante
                     float pulse = (float) (Math.abs(Math.sin(System.currentTimeMillis() / 300.0)));
                     g2.setColor(new Color(0, 255, 150, (int) (40 + pulse * 60)));
                     g2.fillOval(px - 7, py - 7, 14, 14);
-                    
+
                     // Punto central brillante
                     g2.setColor(new Color(0, 255, 100));
                     g2.fillOval(px - 3, py - 3, 7, 7);
@@ -290,7 +424,8 @@ public class GameLoop extends JFrame implements KeyListener {
                 if (!enPausa) {
                     update(System.currentTimeMillis(), deltaTime);
                     render.repaint();
-                    if (miniMap != null) miniMap.repaint();
+                    if (miniMap != null)
+                        miniMap.repaint();
                 }
                 frames++;
                 if (System.currentTimeMillis() - fpsTimer >= 1000) {
@@ -302,7 +437,7 @@ public class GameLoop extends JFrame implements KeyListener {
                     Thread.sleep(1);
                 } catch (InterruptedException ignored) {
                 }
-                
+
             }
         });
         gameThread.setPriority(Thread.MAX_PRIORITY);
@@ -311,7 +446,7 @@ public class GameLoop extends JFrame implements KeyListener {
 
     private void generarCajaMisteriosa(long currentTime) {
         if (cajasMisteriosas.size() < 3 &&
-            (currentTime - lastCajaSpawnTime) >= CAJA_SPAWN_INTERVAL) {
+                (currentTime - lastCajaSpawnTime) >= CAJA_SPAWN_INTERVAL) {
             int x = 100 + random.nextInt(WORLD_W - 200);
             int y = 100 + random.nextInt(WORLD_H - 200);
             cajasMisteriosas.add(new CajaMisteriosa(x, y));
@@ -333,6 +468,27 @@ public class GameLoop extends JFrame implements KeyListener {
     }
 
     private void update(long currentTime, double deltaTime) {
+        if (enCinematica != lastEnCinematica) {
+            if (enCinematica) {
+                render.setCursor(blankCursor);
+            } else {
+                render.setCursor(defaultCursor);
+            }
+            lastEnCinematica = enCinematica;
+        }
+
+        if (enCinematica) {
+            cutsceneManager.update(deltaTime);
+            jugador.update(WORLD_W, WORLD_H, tienda, esperandoNuevaRonda, deltaTime);
+            // Actualizar animación de enemigos cinemáticos manualmente
+            synchronized (enemigos) {
+                for (Enemigo e : enemigos) {
+                    e.actualizarAnimacionManual(deltaTime);
+                }
+            }
+            return;
+        }
+
         boolean mundoActivo = !enPausa && !tiendaActiva;
         boolean jugadorPuedeActuar = (!enPausa && !jugadorMuerto && !jugadorDerribado);
 
@@ -378,59 +534,59 @@ public class GameLoop extends JFrame implements KeyListener {
 
     private void generarEnemigos(long currentTime) {
         if (enemigosGenerados < EnemiLimit && enemigos.size() < enemigosEnPantalla
-            && (currentTime - lastEnemySpawnTime) >= ENEMY_SPAWN_INTERVAL) {
-        int x = random.nextInt(WORLD_W - 50);
-        int y = random.nextInt(WORLD_H - 50);
-        Enemigo enemigo;
-        int tipoEnemigo = random.nextInt(100);
+                && (currentTime - lastEnemySpawnTime) >= ENEMY_SPAWN_INTERVAL) {
+            int x = random.nextInt(WORLD_W - 50);
+            int y = random.nextInt(WORLD_H - 50);
+            Enemigo enemigo;
+            int tipoEnemigo = random.nextInt(100);
 
-        if (oleada < 5) {
-            // Lógica para rondas iniciales
-            if (oleada >= 3 && tipoEnemigo < 15) { // 15% Vampiro
-                enemigo = poolEnemigosV.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
-            } else if (oleada >= 3 && tipoEnemigo < 30) { // 15% Espectro (EnemigoG)
-                enemigo = poolEnemigosG.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
-            } else if (tipoEnemigo < 65) {
-                enemigo = poolEnemigos.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
+            if (oleada < 5) {
+                // Lógica para rondas iniciales
+                if (oleada >= 3 && tipoEnemigo < 15) { // 15% Vampiro
+                    enemigo = poolEnemigosV.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                } else if (oleada >= 3 && tipoEnemigo < 30) { // 15% Espectro (EnemigoG)
+                    enemigo = poolEnemigosG.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                } else if (tipoEnemigo < 65) {
+                    enemigo = poolEnemigos.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                } else {
+                    enemigo = poolEnemigosLentos.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                }
             } else {
-                enemigo = poolEnemigosLentos.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-            }
-        } else {
-            // Lógica para ronda 5 en adelante
+                // Lógica para ronda 5 en adelante
 
-            if (tipoEnemigo < 10) {
-                enemigo = poolEnemigoS.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-            }else if (tipoEnemigo < 25) {
-                enemigo = poolEnemigos.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
-            } else if (tipoEnemigo < 45) {
-                enemigo = poolEnemigosLentos.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-            } else if (tipoEnemigo < 65) {
-                enemigo = poolEnemigosX.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-            } else if (tipoEnemigo < 85) {
-                enemigo = poolEnemigosV.obtain();
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
-            } else {
-                enemigo = poolEnemigosG.obtain(); // Espectro en niveles altos
-                enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
-                cargarSpritesEnemigo(enemigo);
+                if (tipoEnemigo < 10) {
+                    enemigo = poolEnemigoS.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                } else if (tipoEnemigo < 25) {
+                    enemigo = poolEnemigos.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                } else if (tipoEnemigo < 45) {
+                    enemigo = poolEnemigosLentos.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                } else if (tipoEnemigo < 65) {
+                    enemigo = poolEnemigosX.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                } else if (tipoEnemigo < 85) {
+                    enemigo = poolEnemigosV.obtain();
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                } else {
+                    enemigo = poolEnemigosG.obtain(); // Espectro en niveles altos
+                    enemigo.reset(x, y, oleada, enemigos, powerUps, jugador);
+                    cargarSpritesEnemigo(enemigo);
+                }
             }
-        }
             synchronized (enemigos) {
                 enemigos.add(enemigo);
-            
+
             }
             enemigosGenerados++;
             lastEnemySpawnTime = currentTime;
@@ -443,7 +599,7 @@ public class GameLoop extends JFrame implements KeyListener {
             Iterator<Enemigo> it = enemigos.iterator();
 
             int eliminados = 0;
-            
+
             while (it.hasNext()) {
                 Enemigo e = it.next();
                 if (jugador != null) {
@@ -465,7 +621,7 @@ public class GameLoop extends JFrame implements KeyListener {
                 if (e.estaMuerto()) {
                     render.startShake(180, 10);
                     soltarMonedas(e);
-                    
+
                     e.limpiar();
                     it.remove();
                     if (e instanceof EnemigoX)
@@ -695,19 +851,19 @@ public class GameLoop extends JFrame implements KeyListener {
         } else if (e instanceof EnemigoX) {
             e.cargarSprites("enemiwd", "crewd", 4, "walk", true);
             e.cargarSprites("enemiwz", "crewz", 4, "walk", false);
-        }else if(e instanceof EnemigoV){
-            e.cargarSprites("enemiv","envdz",3,"dano", false);
-            e.cargarSprites("enemiv","envdd",3,"dano", true);
+        } else if (e instanceof EnemigoV) {
+            e.cargarSprites("enemiv", "envdz", 3, "dano", false);
+            e.cargarSprites("enemiv", "envdd", 3, "dano", true);
 
-            e.cargarSprites("enemiv","envwd",3,"walk", true);
-            e.cargarSprites("enemiv","envwz",3,"walk", false);
+            e.cargarSprites("enemiv", "envwd", 3, "walk", true);
+            e.cargarSprites("enemiv", "envwz", 3, "walk", false);
 
-        }else if(e instanceof EnemigoG){
-            e.cargarSprites("enemig","engwd", 6, "walk", true);
-            e.cargarSprites("enemig","engwz", 6, "walk", false);
+        } else if (e instanceof EnemigoG) {
+            e.cargarSprites("enemig", "engwd", 6, "walk", true);
+            e.cargarSprites("enemig", "engwz", 6, "walk", false);
 
-            e.cargarSprites("enemig","endd", 6, "dano", true);
-            e.cargarSprites("enemig","endz", 6, "dano", false);
+            e.cargarSprites("enemig", "endd", 6, "dano", true);
+            e.cargarSprites("enemig", "endz", 6, "dano", false);
         } else if (e instanceof Enemigo) {
             e.cargarSprites("enemiwd", "enemiwd", 3, "walk", true);
             e.cargarSprites("enemiwz", "enemiwz", 3, "walk", false);
@@ -730,6 +886,9 @@ public class GameLoop extends JFrame implements KeyListener {
     @Override
     public void keyPressed(KeyEvent e) {
         int key = e.getKeyCode();
+        if (enCinematica && key != KeyEvent.VK_E && key != KeyEvent.VK_ESCAPE) {
+            return;
+        }
         render.mostrartecla(KeyEvent.getKeyText(key));
 
         if (jugadorMuerto && key == KeyEvent.VK_R) {
@@ -769,6 +928,10 @@ public class GameLoop extends JFrame implements KeyListener {
             jugador.lanzarGranada();
 
         if (key == KeyEvent.VK_E && !enPausa && !jugadorMuerto) {
+            if (enCinematica) {
+                cutsceneManager.skipDialog();
+                return;
+            }
             if (esperandoNuevaRonda && tienda.colisionaCon(jugador)) {
                 tiendaActiva = !tiendaActiva;
                 tienda.setVisible(tiendaActiva);
@@ -822,6 +985,8 @@ public class GameLoop extends JFrame implements KeyListener {
 
     @Override
     public void keyReleased(KeyEvent e) {
+        if (enCinematica)
+            return;
         if (!jugadorMuerto && !jugadorDerribado)
             jugador.keyReleased(e);
     }
@@ -877,7 +1042,9 @@ public class GameLoop extends JFrame implements KeyListener {
         return jugadorMuerto;
     }
 
-    public int getEnemiLimit(){return EnemiLimit;}
+    public int getEnemiLimit() {
+        return EnemiLimit;
+    }
 
     private void cargarPartida() {
         SaveData data = SaveManager.cargarDatos();

@@ -12,7 +12,7 @@ public class AnimacionLimpia extends JPanel implements ActionListener {
     private double easing = 0.05; // Factor de suavizado
 
     public AnimacionLimpia() {
-        Timer timer = new Timer(16, this); // ~60 FPS
+        Timer timer = new Timer(12, this); // ~60 FPS
         timer.start();
     }
 

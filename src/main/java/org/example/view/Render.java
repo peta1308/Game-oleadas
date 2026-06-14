@@ -124,6 +124,7 @@ public class Render extends JPanel implements MouseListener {
         timerTeclas = new Timer(1000, new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
+                if (gameLoop != null && gameLoop.enCinematica) return;
                 segundosSugerencia--;
                 if (segundosSugerencia <= 0) {
                     mostrarSugerencia = false;
@@ -147,8 +148,18 @@ public class Render extends JPanel implements MouseListener {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
         if (jugador != null) {
-            int baseCamX = jugador.getX() + jugador.getAncho() / 2 - getWidth() / 2;
-            int baseCamY = jugador.getY() + jugador.getAlto() / 2 - getHeight() / 2;
+            int targetX = jugador.getX() + jugador.getAncho() / 2;
+            int targetY = jugador.getY() + jugador.getAlto() / 2;
+            double zoom = 1.0;
+
+            if (gameLoop.cutsceneManager != null && gameLoop.cutsceneManager.cameraOverride) {
+                targetX = (int)gameLoop.cutsceneManager.cameraTargetX;
+                targetY = (int)gameLoop.cutsceneManager.cameraTargetY;
+                zoom = gameLoop.cutsceneManager.cameraZoom;
+            }
+
+            int baseCamX = targetX - getWidth() / 2;
+            int baseCamY = targetY - getHeight() / 2;
 
             baseCamX = Math.max(0, Math.min(baseCamX, worldW - getWidth()));
             baseCamY = Math.max(0, Math.min(baseCamY, worldH - getHeight()));
@@ -170,6 +181,9 @@ public class Render extends JPanel implements MouseListener {
             camY = Math.max((int) (-shakeIntensity / 2),
                     Math.min(camY, worldH - getHeight() + (int) (shakeIntensity / 2)));
 
+            g2.translate(getWidth() / 2, getHeight() / 2);
+            g2.scale(zoom, zoom);
+            g2.translate(-getWidth() / 2, -getHeight() / 2);
             g2.translate(-camX, -camY);
         }
 
@@ -189,6 +203,10 @@ public class Render extends JPanel implements MouseListener {
         }
 
         if (jugador != null && !gameLoop.isJugadorMuerto()) {
+            if (gameLoop.enCinematica) {
+                mouseX = getWidth() / 2 + 150;
+                mouseY = getHeight() / 2;
+            }
             jugador.actualizarAnguloDeDisparo(mouseX + camX, mouseY + camY);
             jugador.actualizarDireccionConMouse(mouseX + camX);
             jugador.drawPlayer(g2);
@@ -236,6 +254,28 @@ public class Render extends JPanel implements MouseListener {
             }
         }
 
+        if (gameLoop.cutsceneManager != null && gameLoop.cutsceneManager.isWeaponOnFloor) {
+            int wx = (int)gameLoop.cutsceneManager.weaponX;
+            int wy = (int)gameLoop.cutsceneManager.weaponY;
+            org.example.entities.weapons.Arma arma = jugador.getArma();
+            
+            // Efecto de sombra/resplandor bajo el arma
+            g2.setColor(new Color(255, 215, 0, 80));
+            g2.fillOval(wx - 20, wy - 5, 40, 15);
+            
+            if (arma != null && arma.getIcono() != null) {
+                g2.drawImage(arma.getIcono(), wx - 20, wy - 15, 40, 30, null);
+            } else {
+                g2.setColor(new Color(255, 215, 0));
+                g2.fillOval(wx - 15, wy - 15, 30, 30);
+                g2.setColor(Color.WHITE);
+                g2.drawRect(wx - 10, wy - 5, 20, 10);
+                g2.fillRect(wx - 10, wy - 5, 20, 10);
+                g2.setColor(Color.BLACK);
+                g2.fillRect(wx + 5, wy - 5, 5, 15);
+            }
+        }
+
         particleSystem.draw(g2);
 
         synchronized (monedas) {
@@ -269,13 +309,19 @@ public class Render extends JPanel implements MouseListener {
                         g2.drawRect(n.getX(), n.getY(), n.getAncho(), n.getAlto());
                         g2.drawString("MiniBoss", n.getX(), n.getY());
                     } else if (n.getClass() == EnemigoX.class) {
+
                         g2.drawRect(n.getX(), n.getY(), n.getAncho(), n.getAlto());
                         g2.drawString("Creeper", n.getX(), n.getY());
+
                     }else if(n.getClass() == EnemigoG.class){
+
                         g2.drawRect(n.getX(), n.getY(), n.getAncho(), n.getAlto());
                         g2.drawString("Fantasma", n.getX(), n.getY());
+
                     }else if(n.getClass()  ==  EnemigoS.class){
+                        g2.drawRect(n.getX(),n.getY(),n.getAncho(),n.getAlto());
                         g2.drawString("Enemigo Escudo", n.getX(), n.getY());
+
                     }else if(n.getClass()  ==  EnemigoV.class){
                         g2.drawString("Vampiro", n.getX(), n.getY());
                     }
@@ -317,7 +363,34 @@ public class Render extends JPanel implements MouseListener {
             }
         }
 
-        g2.translate(camX, camY);
+        if (jugador != null) {
+            double zoom = 1.0;
+            if (gameLoop.cutsceneManager != null && gameLoop.cutsceneManager.cameraOverride) {
+                zoom = gameLoop.cutsceneManager.cameraZoom;
+            }
+            g2.translate(camX, camY);
+            g2.translate(getWidth() / 2, getHeight() / 2);
+            g2.scale(1.0 / zoom, 1.0 / zoom);
+            g2.translate(-getWidth() / 2, -getHeight() / 2);
+        }
+
+        if (gameLoop.cutsceneManager != null && gameLoop.cutsceneManager.showingDialog) {
+            int alphaFondo = 180;
+            g2.setColor(new Color(0, 0, 0, alphaFondo));
+            g2.fillRoundRect(100, getHeight() - 150, getWidth() - 200, 100, 20, 20);
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(2f));
+            g2.drawRoundRect(100, getHeight() - 150, getWidth() - 200, 100, 20, 20);
+
+            g2.setFont(new Font("SansSerif", Font.BOLD, 22));
+            g2.drawString(gameLoop.cutsceneManager.visibleDialog, 130, getHeight() - 90);
+
+            if (gameLoop.cutsceneManager.dialogFinished) {
+                g2.setFont(new Font("SansSerif", Font.PLAIN, 14));
+                g2.setColor(new Color(255, 255, 255, (int)(155 + 100 * Math.sin(System.currentTimeMillis() * 0.005))));
+                g2.drawString("PRESIONA 'E' PARA CONTINUAR", getWidth() - 350, getHeight() - 65);
+            }
+        }
 
         if (tienda != null && tienda.isVisible()) {
             tienda.mostrarOpciones(g2, jugador);
@@ -399,6 +472,7 @@ public class Render extends JPanel implements MouseListener {
     }
 
     private void dibujarHUD(Graphics g) {
+        if (gameLoop != null && gameLoop.enCinematica) return;
         Graphics2D g2 = (Graphics2D) g;
         if (gameLoop.enPausa) {
             dibujarMenuPausa(g2);
